@@ -70,6 +70,13 @@
             android:exported="false"
             android:screenOrientation="portrait" />
 
+        <!-- Montage studio: merge / trim videos and audio, pictures and GIFs, export quality. -->
+        <activity
+            android:name=".StudioActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:exported="false"
+            android:screenOrientation="portrait" />
+
         <!-- Music playback in the background, with the floating-cat notification. -->
         <service
             android:name=".MusicService"

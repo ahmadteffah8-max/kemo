@@ -154,6 +154,22 @@ public class TrimBarView extends View {
         invalidate();
     }
 
+    /** Restores a previously chosen range (e.g. when coming back to a clip). */
+    void setRange(long s, long e) {
+        if (durationMs <= 0) return;
+        startMs = Math.max(0, Math.min(s, durationMs - 1));
+        endMs = Math.max(startMs + 1, Math.min(e, durationMs));
+        invalidate();
+    }
+
+    /** Forgets the current source (nothing is drawn until the next setSource). */
+    void clear() {
+        release();
+        uri = null;
+        durationMs = 0;
+        invalidate();
+    }
+
     void setPlayhead(long ms) {
         if (ms == playMs) return;
         playMs = ms;

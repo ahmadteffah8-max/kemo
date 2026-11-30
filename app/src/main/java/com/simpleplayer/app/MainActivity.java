@@ -61,6 +61,8 @@ public class MainActivity extends Activity {
         findViewById(R.id.openButton).setOnClickListener(v -> pickFiles());
         findViewById(R.id.recordButton).setOnClickListener(
                 v -> startActivity(new Intent(this, RecorderActivity.class)));
+        findViewById(R.id.studioButton).setOnClickListener(
+                v -> startActivity(new Intent(this, StudioActivity.class)));
         findViewById(R.id.trimButton).setOnClickListener(
                 v -> startActivity(new Intent(this, EditorActivity.class)));
 

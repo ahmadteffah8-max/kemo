@@ -10,8 +10,8 @@ android {
         applicationId "com.simpleplayer.app"
         minSdk 24
         targetSdk 34
-        versionCode 1
-        versionName "1.0"
+        versionCode 2
+        versionName "1.1"
     }
 
     buildTypes {
@@ -41,4 +41,6 @@ dependencies {
     // Trimming / cropping / audio extraction (hardware accelerated).
     implementation 'androidx.media3:media3-transformer:1.4.1'
     implementation 'androidx.media3:media3-effect:1.4.1'
+    // ImmutableList is part of the overlay API of media3-effect.
+    implementation 'com.google.guava:guava:33.0.0-android'
 }

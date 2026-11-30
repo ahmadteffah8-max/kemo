@@ -65,6 +65,19 @@
             android:textStyle="bold" />
 
         <Button
+            android:id="@+id/studioButton"
+            android:layout_width="match_parent"
+            android:layout_height="56dp"
+            android:layout_marginTop="12dp"
+            android:background="@drawable/bg_btn_outline"
+            android:stateListAnimator="@null"
+            android:text="@string/studio_open"
+            android:textAllCaps="false"
+            android:textColor="@android:color/white"
+            android:textSize="17sp"
+            android:textStyle="bold" />
+
+        <Button
             android:id="@+id/trimButton"
             android:layout_width="match_parent"
             android:layout_height="56dp"
