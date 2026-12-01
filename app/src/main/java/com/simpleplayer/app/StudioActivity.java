@@ -1077,8 +1077,8 @@ public class StudioActivity extends Activity {
                 : sequenceOf(vp, anyAudio && (anyNoAudio || hasGap));
         EditedMediaItemSequence aSeq = ap.isEmpty() ? null : sequenceOf(ap, false);
         Composition.Builder cb;
-        if (vSeq != null && aSeq != null) cb = new Composition.Builder(vSeq, aSeq);
-        else cb = new Composition.Builder(vSeq != null ? vSeq : aSeq);
+        if (vSeq != null && aSeq != null) cb = new Composition.Builder(ImmutableList.of(vSeq, aSeq));
+        else cb = new Composition.Builder(ImmutableList.of(vSeq != null ? vSeq : aSeq));
 
         // Effects on the whole video: one frame size (also for the black gaps), then the pictures.
         ArrayList<Effect> fx = new ArrayList<>();

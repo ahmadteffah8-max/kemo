@@ -4,7 +4,7 @@ plugins {
 
 android {
     namespace 'com.simpleplayer.app'
-    compileSdk 34
+    compileSdk 35
 
     defaultConfig {
         applicationId "com.simpleplayer.app"
@@ -37,10 +37,10 @@ android {
 
 dependencies {
     // Only the ExoPlayer core: no UI module, no appcompat/material => small and light.
-    implementation 'androidx.media3:media3-exoplayer:1.4.1'
+    implementation 'androidx.media3:media3-exoplayer:1.5.1'
     // Trimming / cropping / audio extraction (hardware accelerated).
-    implementation 'androidx.media3:media3-transformer:1.4.1'
-    implementation 'androidx.media3:media3-effect:1.4.1'
+    implementation 'androidx.media3:media3-transformer:1.5.1'
+    implementation 'androidx.media3:media3-effect:1.5.1'
     // ImmutableList is part of the overlay API of media3-effect.
     implementation 'com.google.guava:guava:33.0.0-android'
 }
