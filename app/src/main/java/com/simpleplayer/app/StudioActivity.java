@@ -989,7 +989,7 @@ public class StudioActivity extends Activity {
     }
 
     /** A row of the timeline as a Media3 sequence; the empty time between clips becomes gaps. */
-    private static EditedMediaItemSequence sequenceOf(List<Piece> pieces, boolean forceAudioTrack) {
+    private static EditedMediaItemSequence sequenceOf(List<Piece> pieces) {
         EditedMediaItemSequence.Builder b = new EditedMediaItemSequence.Builder();
         long cursor = 0;
         for (Piece p : pieces) {
@@ -997,7 +997,6 @@ public class StudioActivity extends Activity {
             b.addItem(p.item);
             cursor = p.startMs + p.lenMs;
         }
-        if (forceAudioTrack) b.experimentalSetForceAudioTrack(true);
         return b.build();
     }
 
@@ -1073,12 +1072,14 @@ public class StudioActivity extends Activity {
 
         if (vp.isEmpty() && ap.isEmpty()) return null;
 
-        EditedMediaItemSequence vSeq = vp.isEmpty() ? null
-                : sequenceOf(vp, anyAudio && (anyNoAudio || hasGap));
-        EditedMediaItemSequence aSeq = ap.isEmpty() ? null : sequenceOf(ap, false);
+        EditedMediaItemSequence vSeq = vp.isEmpty() ? null : sequenceOf(vp);
+        EditedMediaItemSequence aSeq = ap.isEmpty() ? null : sequenceOf(ap);
         Composition.Builder cb;
         if (vSeq != null && aSeq != null) cb = new Composition.Builder(ImmutableList.of(vSeq, aSeq));
         else cb = new Composition.Builder(ImmutableList.of(vSeq != null ? vSeq : aSeq));
+
+        // Clips without sound (or muted) and gaps get silence, so the sound track has no holes.
+        if (anyAudio && (anyNoAudio || hasGap)) cb.experimentalSetForceAudioTrack(true);
 
         // Effects on the whole video: one frame size (also for the black gaps), then the pictures.
         ArrayList<Effect> fx = new ArrayList<>();
