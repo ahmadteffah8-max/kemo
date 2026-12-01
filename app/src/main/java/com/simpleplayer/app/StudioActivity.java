@@ -17,15 +17,13 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.view.Gravity;
+import android.os.SystemClock;
 import android.view.TextureView;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.widget.CheckBox;
-import android.widget.FrameLayout;
 import android.widget.ImageButton;
-import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.RadioButton;
@@ -35,6 +33,8 @@ import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.media3.common.AudioAttributes;
+import androidx.media3.common.C;
 import androidx.media3.common.Effect;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.MimeTypes;
@@ -64,6 +64,7 @@ import java.io.InputStream;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
@@ -71,42 +72,42 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Montage studio: several video clips and audio clips (each one trimmed), pictures / GIFs placed over the
- * video, then one export where the resolution (e.g. 4K to 1080p) and the file size can be chosen.
+ * Montage studio with a real timeline: a video row, an audio row and a row of pictures / GIFs. Every clip
+ * sits at a time of its own, so the empty time between clips is a gap (black and silent). Clips can be
+ * trimmed, split, moved and muted, then exported at the resolution (e.g. 4K to 1080p) and size you choose.
  */
 public class StudioActivity extends Activity {
 
     private static final int REQ_VIDEO = 11, REQ_AUDIO = 12, REQ_IMAGE = 13, REQ_STORAGE = 14;
-    private static final int TAB_VIDEO = 0, TAB_AUDIO = 1, TAB_IMAGE = 2;
+    private static final long MIN_SPLIT_MS = 200;
+    private static final long DEFAULT_PICTURE_MS = 3000;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final ExecutorService bg = Executors.newSingleThreadExecutor();
 
     private final ArrayList<StudioClip> videos = new ArrayList<>();
     private final ArrayList<StudioClip> audios = new ArrayList<>();
-    private final ArrayList<StudioClip> images = new ArrayList<>();
-    private final int[] sel = {-1, -1, -1};
-    private int tab = TAB_VIDEO;
+    private final ArrayList<StudioClip> stickers = new ArrayList<>();
+    private StudioClip selected;
 
-    // preview
-    private ExoPlayer player;
-    private StudioClip previewClip;
-    private StudioClip trimClip;
+    // playback: one clock (the playhead) drives a video player and an audio player
+    private long tlMs;
+    private boolean playing;
+    private long lastTick;
+    private ExoPlayer vPlayer, aPlayer;
+    private StudioClip currentV, currentA;
     private int playW, playH;
 
     // views
     private AspectFrameLayout previewFrame;
     private TextureView textureView;
     private StickerLayerView stickerLayer;
-    private TrimBarView trimBar;
+    private TimelineView timeline;
     private ImageButton playBtn;
-    private TextView timeText, emptyText, progressText;
-    private TextView exportBtn;
-    private final TextView[] tabViews = new TextView[3];
-    private LinearLayout chipRow;
+    private TextView timeText, emptyText, progressText, muteBtn, splitBtn, deleteBtn;
     private View overlayPanel, progressOverlay;
-    private SeekBar seekSize, seekAlpha, seekFrom, seekTo;
-    private TextView valSize, valAlpha, valFrom, valTo;
+    private SeekBar seekSize, seekAlpha;
+    private TextView valSize, valAlpha;
     private ProgressBar progressBar;
 
     // export
@@ -120,7 +121,7 @@ public class StudioActivity extends Activity {
         @Override
         public void run() {
             tick();
-            handler.postDelayed(this, 40);
+            handler.postDelayed(this, 33);
         }
     };
     private final Runnable progressPoll = new Runnable() {
@@ -162,63 +163,56 @@ public class StudioActivity extends Activity {
         previewFrame = findViewById(R.id.previewFrame);
         textureView = findViewById(R.id.textureView);
         stickerLayer = findViewById(R.id.stickerLayer);
-        trimBar = findViewById(R.id.trimBar);
+        timeline = findViewById(R.id.timeline);
         playBtn = findViewById(R.id.playBtn);
         timeText = findViewById(R.id.timeText);
         emptyText = findViewById(R.id.emptyText);
-        exportBtn = findViewById(R.id.exportBtn);
-        tabViews[TAB_VIDEO] = findViewById(R.id.tabVideo);
-        tabViews[TAB_AUDIO] = findViewById(R.id.tabAudio);
-        tabViews[TAB_IMAGE] = findViewById(R.id.tabImage);
-        chipRow = findViewById(R.id.chipRow);
+        muteBtn = findViewById(R.id.muteBtn);
+        splitBtn = findViewById(R.id.splitBtn);
+        deleteBtn = findViewById(R.id.deleteBtn);
         overlayPanel = findViewById(R.id.overlayPanel);
         seekSize = findViewById(R.id.seekSize);
         seekAlpha = findViewById(R.id.seekAlpha);
-        seekFrom = findViewById(R.id.seekFrom);
-        seekTo = findViewById(R.id.seekTo);
         valSize = findViewById(R.id.valSize);
         valAlpha = findViewById(R.id.valAlpha);
-        valFrom = findViewById(R.id.valFrom);
-        valTo = findViewById(R.id.valTo);
         progressOverlay = findViewById(R.id.progressOverlay);
         progressText = findViewById(R.id.progressText);
         progressBar = findViewById(R.id.progressBar);
 
         findViewById(R.id.backBtn).setOnClickListener(v -> finish());
-        exportBtn.setOnClickListener(v -> showExportDialog());
-        playBtn.setOnClickListener(v -> togglePlay());
-        findViewById(R.id.zoomIn).setOnClickListener(v -> trimBar.zoomBy(1.8f));
-        findViewById(R.id.zoomOut).setOnClickListener(v -> trimBar.zoomBy(1 / 1.8f));
+        findViewById(R.id.exportBtn).setOnClickListener(v -> showExportDialog());
+        playBtn.setOnClickListener(v -> setPlaying(!playing));
+        findViewById(R.id.zoomIn).setOnClickListener(v -> timeline.zoomBy(1.6f));
+        findViewById(R.id.zoomOut).setOnClickListener(v -> timeline.zoomBy(1 / 1.6f));
         findViewById(R.id.cancelBtn).setOnClickListener(v -> cancelExport());
-        findViewById(R.id.addBtn).setOnClickListener(v -> addToTab());
-        findViewById(R.id.leftBtn).setOnClickListener(v -> moveSelected(-1));
-        findViewById(R.id.rightBtn).setOnClickListener(v -> moveSelected(1));
-        findViewById(R.id.deleteBtn).setOnClickListener(v -> deleteSelected());
-        for (int i = 0; i < tabViews.length; i++) {
-            final int t = i;
-            tabViews[i].setOnClickListener(v -> switchTab(t));
-        }
+        findViewById(R.id.addVideo).setOnClickListener(v -> pick(StudioClip.VIDEO));
+        findViewById(R.id.addAudio).setOnClickListener(v -> pick(StudioClip.AUDIO));
+        findViewById(R.id.addImage).setOnClickListener(v -> pick(StudioClip.IMAGE));
+        splitBtn.setOnClickListener(v -> splitAtPlayhead());
+        muteBtn.setOnClickListener(v -> toggleMute());
+        deleteBtn.setOnClickListener(v -> deleteSelected());
 
-        trimBar.setListener(new TrimBarView.Listener() {
+        timeline.setTracks(videos, audios, stickers);
+        timeline.setListener(new TimelineView.Listener() {
             @Override
             public void onSeek(long ms) {
-                if (player != null && previewClip == trimClip) player.seekTo(ms);
+                tlMs = ms;
+                syncPlayers(true);
             }
 
             @Override
-            public void onHandleDragging(boolean isStart, long ms) {
-                if (player == null || previewClip != trimClip) return;
-                player.pause();
-                player.seekTo(ms);
+            public void onSelect(StudioClip clip) {
+                onSelected(clip);
             }
 
             @Override
-            public void onRangeChanged(long s, long e) {
-                StudioClip c = trimClip;
-                if (c == null) return;
-                c.startMs = s;
-                c.endMs = e;
-                updateChipLabel(c);
+            public void onClipChanged(StudioClip clip, boolean done) {
+                if (clip.kind == StudioClip.IMAGE) bindOverlayPanel(clip);
+                stickerLayer.invalidate();
+                if (done) {
+                    syncPlayers(true);
+                    updateFrameAspect();
+                }
             }
         });
         stickerLayer.setListener(clip -> bindOverlayPanel(clip));
@@ -229,52 +223,19 @@ public class StudioActivity extends Activity {
         seekSize.setOnSeekBarChangeListener(new Seek() {
             @Override
             void changed(int p) {
-                StudioClip c = selectedClip();
-                if (c == null || c.kind != StudioClip.IMAGE) return;
-                c.size = 0.05f + p / 100f * 0.95f;
-                valSize.setText(pct(c.size));
+                if (selected == null || selected.kind != StudioClip.IMAGE) return;
+                selected.size = 0.05f + p / 100f * 0.95f;
+                valSize.setText(pct(selected.size));
                 stickerLayer.invalidate();
             }
         });
         seekAlpha.setOnSeekBarChangeListener(new Seek() {
             @Override
             void changed(int p) {
-                StudioClip c = selectedClip();
-                if (c == null || c.kind != StudioClip.IMAGE) return;
-                c.alpha = Math.max(0.05f, p / 100f);
-                valAlpha.setText(pct(c.alpha));
+                if (selected == null || selected.kind != StudioClip.IMAGE) return;
+                selected.alpha = Math.max(0.05f, p / 100f);
+                valAlpha.setText(pct(selected.alpha));
                 stickerLayer.invalidate();
-            }
-        });
-        seekFrom.setOnSeekBarChangeListener(new Seek() {
-            @Override
-            void changed(int p) {
-                StudioClip c = selectedClip();
-                if (c == null || c.kind != StudioClip.IMAGE) return;
-                long total = Math.max(1000, totalVideoMs());
-                long from = Math.round(p / 1000.0 * total);
-                long to = c.showToMs < 0 ? total : c.showToMs;
-                if (from > to - 300) {
-                    from = Math.max(0, to - 300);
-                    seekFrom.setProgress((int) Math.round(from * 1000.0 / total));
-                }
-                c.showFromMs = from;
-                valFrom.setText(fmt(from));
-            }
-        });
-        seekTo.setOnSeekBarChangeListener(new Seek() {
-            @Override
-            void changed(int p) {
-                StudioClip c = selectedClip();
-                if (c == null || c.kind != StudioClip.IMAGE) return;
-                long total = Math.max(1000, totalVideoMs());
-                long to = Math.round(p / 1000.0 * total);
-                if (to < c.showFromMs + 300) {
-                    to = Math.min(total, c.showFromMs + 300);
-                    seekTo.setProgress((int) Math.round(to * 1000.0 / total));
-                }
-                c.showToMs = to >= total ? -1 : to;
-                valTo.setText(fmt(to));
             }
         });
 
@@ -294,180 +255,107 @@ public class StudioActivity extends Activity {
     }
 
     private static String fmt(long ms) {
-        return MediaUtils.formatTime(ms) + "." + ((ms % 1000) / 100);
+        return MediaUtils.formatTime(ms) + "." + ((Math.max(0, ms) % 1000) / 100);
     }
 
     // ================================================================== project state
 
-    private ArrayList<StudioClip> list(int t) {
-        return t == TAB_VIDEO ? videos : t == TAB_AUDIO ? audios : images;
+    private ArrayList<StudioClip> listOf(StudioClip c) {
+        return c.kind == StudioClip.VIDEO ? videos : c.kind == StudioClip.AUDIO ? audios : stickers;
     }
 
-    private StudioClip selectedClip() {
-        ArrayList<StudioClip> l = list(tab);
-        int i = sel[tab];
-        return i >= 0 && i < l.size() ? l.get(i) : null;
+    private static long trackEnd(List<StudioClip> l) {
+        long end = 0;
+        for (StudioClip c : l) end = Math.max(end, c.tlEndMs());
+        return end;
     }
 
-    private long totalVideoMs() {
-        long t = 0;
-        for (StudioClip v : videos) t += v.keptMs();
-        return t;
+    /** Where the playback stops: the end of the video row, or of the audio row when there is no video. */
+    private long projectEnd() {
+        return Math.max(trackEnd(videos), trackEnd(audios));
     }
 
-    private void switchTab(int t) {
-        if (t == tab) return;
-        tab = t;
-        refreshAll();
-    }
-
-    private void refreshAll() {
-        updateTabs();
-        refreshChips();
-        updateFrameAspect();
-        emptyText.setVisibility(videos.isEmpty() && audios.isEmpty() && images.isEmpty()
-                ? View.VISIBLE : View.GONE);
-        previewFrame.setVisibility(videos.isEmpty() ? View.INVISIBLE : View.VISIBLE);
-        stickerLayer.setStickers(images);
-        applySelection();
-    }
-
-    private void updateTabs() {
-        int[] names = {R.string.st_tab_video, R.string.st_tab_audio, R.string.st_tab_image};
-        for (int i = 0; i < tabViews.length; i++) {
-            TextView t = tabViews[i];
-            t.setText(getString(names[i]) + " (" + list(i).size() + ")");
-            t.setSelected(i == tab);
-            t.setTextColor(i == tab ? 0xFF000000 : 0xFFFFFFFF);
-        }
-    }
-
-    /** The exported video has the shape of the first clip; the preview frame follows it. */
-    private void updateFrameAspect() {
-        if (!videos.isEmpty()) {
-            StudioClip f = videos.get(0);
-            if (f.width > 0 && f.height > 0) previewFrame.setAspect((float) f.width / f.height);
-        }
-    }
-
-    private void select(int t, int idx) {
-        tab = t;
-        sel[t] = idx;
-        updateTabs();
-        refreshChips();
-        applySelection();
-    }
-
-    private void applySelection() {
-        StudioClip c = selectedClip();
-        boolean image = tab == TAB_IMAGE;
-        trimBar.setVisibility(image ? View.GONE : View.VISIBLE);
-        overlayPanel.setVisibility(image && c != null ? View.VISIBLE : View.GONE);
-        stickerLayer.setSelectedClip(image ? c : null);
-
-        if (image) {
-            if (c != null) bindOverlayPanel(c);
-            // pictures are placed over a video: make sure a video is what the preview shows
-            if ((previewClip == null || previewClip.kind != StudioClip.VIDEO) && !videos.isEmpty()) {
-                startPreview(videos.get(0));
-            }
-            return;
-        }
-        if (c == null) {
-            trimClip = null;
-            trimBar.clear();
-            return;
-        }
-        if (trimClip != c) {
-            trimClip = c;
-            trimBar.setSource(c.uri, c.durationMs,
-                    c.kind == StudioClip.VIDEO && c.height > 0 ? (float) c.width / c.height : 1.6f);
-            trimBar.setRange(c.startMs, c.endMs);
-        }
-        startPreview(c);
-    }
-
-    // ================================================================== chips (clips of the current tab)
-
-    private void refreshChips() {
-        chipRow.removeAllViews();
-        ArrayList<StudioClip> l = list(tab);
-        for (int i = 0; i < l.size(); i++) chipRow.addView(makeChip(l.get(i), i, i == sel[tab]));
-    }
-
-    private View makeChip(final StudioClip c, final int index, boolean selected) {
-        FrameLayout f = new FrameLayout(this);
-        f.setBackgroundResource(R.drawable.bg_clip);
-        f.setSelected(selected);
-        f.setPadding(dp(2), dp(2), dp(2), dp(2));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(88), dp(60));
-        lp.setMargins(dp(4), 0, dp(4), 0);
-
-        ImageView iv = new ImageView(this);
-        if (c.kind == StudioClip.AUDIO) {
-            iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            iv.setPadding(dp(14), dp(10), dp(14), dp(14));
-            iv.setImageResource(R.drawable.ic_music_note);
-        } else {
-            iv.setScaleType(c.kind == StudioClip.IMAGE ? ImageView.ScaleType.FIT_CENTER
-                    : ImageView.ScaleType.CENTER_CROP);
-            if (c.kind == StudioClip.IMAGE) iv.setPadding(dp(4), dp(4), dp(4), dp(10));
-            if (c.thumb != null) iv.setImageBitmap(c.thumb);
-        }
-        f.addView(iv, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT));
-
-        TextView label = new TextView(this);
-        label.setTextColor(0xFFFFFFFF);
-        label.setTextSize(11);
-        label.setBackgroundColor(0x99000000);
-        label.setPadding(dp(4), 0, dp(4), 0);
-        label.setText(chipLabel(c));
-        FrameLayout.LayoutParams ll = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.BOTTOM | Gravity.END);
-        f.addView(label, ll);
-        f.setTag(label);
-
-        f.setOnClickListener(v -> select(tab, index));
-        f.setLayoutParams(lp);
+    /** The earliest video clip: it sets the shape (and default size) of the exported video. */
+    private StudioClip firstVideo() {
+        StudioClip f = null;
+        for (StudioClip c : videos) if (f == null || c.tlStartMs < f.tlStartMs) f = c;
         return f;
     }
 
-    private static String chipLabel(StudioClip c) {
-        if (c.kind == StudioClip.IMAGE) return c.gif ? "GIF" : "IMG";
-        return MediaUtils.formatTime(c.keptMs());
+    private static StudioClip clipAt(List<StudioClip> l, long t) {
+        for (StudioClip c : l) if (c.activeAt(t)) return c;
+        return null;
     }
 
-    private void updateChipLabel(StudioClip c) {
-        int i = list(tab).indexOf(c);
-        if (i < 0 || i >= chipRow.getChildCount()) return;
-        Object tag = chipRow.getChildAt(i).getTag();
-        if (tag instanceof TextView) ((TextView) tag).setText(chipLabel(c));
+    private static ArrayList<StudioClip> sorted(List<StudioClip> l) {
+        ArrayList<StudioClip> o = new ArrayList<>(l);
+        Collections.sort(o, new Comparator<StudioClip>() {
+            @Override
+            public int compare(StudioClip a, StudioClip b) {
+                return Long.compare(a.tlStartMs, b.tlStartMs);
+            }
+        });
+        return o;
     }
 
-    // ================================================================== adding / ordering / deleting
+    private void refreshAll() {
+        updateFrameAspect();
+        emptyText.setVisibility(videos.isEmpty() && audios.isEmpty() && stickers.isEmpty()
+                ? View.VISIBLE : View.GONE);
+        previewFrame.setVisibility(videos.isEmpty() ? View.INVISIBLE : View.VISIBLE);
+        stickerLayer.setStickers(stickers);
+        stickerLayer.setSelectedClip(selected != null && selected.kind == StudioClip.IMAGE ? selected : null);
+        timeline.setSelected(selected);
+        timeline.changed();
+        updateTools();
+        syncPlayers(true);
+    }
 
-    private void addToTab() {
+    private void updateFrameAspect() {
+        StudioClip f = firstVideo();
+        if (f != null && f.width > 0 && f.height > 0) previewFrame.setAspect((float) f.width / f.height);
+    }
+
+    private void onSelected(StudioClip c) {
+        selected = c;
+        stickerLayer.setSelectedClip(c != null && c.kind == StudioClip.IMAGE ? c : null);
+        timeline.setSelected(c);
+        if (c != null && c.kind == StudioClip.IMAGE) bindOverlayPanel(c);
+        updateTools();
+    }
+
+    private void updateTools() {
+        boolean video = selected != null && selected.kind == StudioClip.VIDEO;
+        muteBtn.setAlpha(video ? 1f : 0.4f);
+        muteBtn.setText(video && selected.muted ? R.string.st_unmute : R.string.st_mute);
+        splitBtn.setAlpha(selected != null ? 1f : 0.4f);
+        deleteBtn.setAlpha(selected != null ? 1f : 0.4f);
+        overlayPanel.setVisibility(selected != null && selected.kind == StudioClip.IMAGE
+                ? View.VISIBLE : View.GONE);
+    }
+
+    // ================================================================== adding / splitting / deleting
+
+    private void pick(int kind) {
         if (exporting) return;
+        if (kind == StudioClip.IMAGE && videos.isEmpty()) {
+            toast(R.string.st_add_video_first);
+            return;
+        }
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         i.addCategory(Intent.CATEGORY_OPENABLE);
         i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
         int req;
-        if (tab == TAB_VIDEO) {
+        if (kind == StudioClip.VIDEO) {
             i.setType("video/*");
             req = REQ_VIDEO;
-        } else if (tab == TAB_AUDIO) {
+        } else if (kind == StudioClip.AUDIO) {
             // a video can also be used as a source of sound
             i.setType("*/*");
             i.putExtra(Intent.EXTRA_MIME_TYPES,
                     new String[]{"audio/*", "video/*", "application/ogg", "application/x-ogg"});
             req = REQ_AUDIO;
         } else {
-            if (videos.isEmpty()) {
-                toast(R.string.st_add_video_first);
-                return;
-            }
             i.setType("image/*");
             req = REQ_IMAGE;
         }
@@ -492,29 +380,42 @@ public class StudioActivity extends Activity {
             picked.add(data.getData());
         }
 
-        int t = req == REQ_VIDEO ? TAB_VIDEO : req == REQ_AUDIO ? TAB_AUDIO : TAB_IMAGE;
-        int added = 0, failed = 0;
+        int kind = req == REQ_VIDEO ? StudioClip.VIDEO : req == REQ_AUDIO ? StudioClip.AUDIO
+                : StudioClip.IMAGE;
+        int failed = 0;
+        StudioClip last = null;
+        long pictureAt = tlMs;
         for (Uri u : picked) {
             try {
                 getContentResolver().takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION);
             } catch (Throwable ignored) {
                 // not every provider allows it; the file stays readable while the app is open
             }
-            StudioClip c = t == TAB_VIDEO ? makeVideoClip(u) : t == TAB_AUDIO ? makeAudioClip(u)
-                    : makeImageClip(u);
+            StudioClip c = kind == StudioClip.VIDEO ? makeVideoClip(u)
+                    : kind == StudioClip.AUDIO ? makeAudioClip(u) : makeImageClip(u);
             if (c == null) {
                 failed++;
                 continue;
             }
-            list(t).add(c);
-            sel[t] = list(t).size() - 1;
-            added++;
+            if (kind == StudioClip.IMAGE) {
+                // pictures start at the playhead and last a few seconds (they can be stretched)
+                c.tlStartMs = pictureAt;
+                c.showToMs = pictureAt + DEFAULT_PICTURE_MS;
+            } else {
+                // clips are added one after the other at the end of their row
+                c.tlStartMs = trackEnd(kind == StudioClip.VIDEO ? videos : audios);
+            }
+            listOf(c).add(c);
+            last = c;
             if (c.kind == StudioClip.VIDEO) loadVideoThumb(c);
         }
         if (failed > 0) toast(R.string.unsupported_file);
-        if (added > 0) {
-            tab = t;
+        if (last != null) {
+            selected = last;
+            if (last.kind != StudioClip.IMAGE) tlMs = last.tlStartMs;
             refreshAll();
+            timeline.setPlayhead(tlMs);
+            timeline.followPlayhead();
         }
     }
 
@@ -658,32 +559,54 @@ public class StudioActivity extends Activity {
             handler.post(() -> {
                 if (result == null || isFinishing()) return;
                 c.thumb = result;
-                if (tab == TAB_VIDEO) refreshChips();
+                timeline.invalidate();
             });
         });
     }
 
-    private void moveSelected(int dir) {
-        ArrayList<StudioClip> l = list(tab);
-        int i = sel[tab], j = i + dir;
-        if (i < 0 || i >= l.size() || j < 0 || j >= l.size()) return;
-        Collections.swap(l, i, j);
-        sel[tab] = j;
+    private void splitAtPlayhead() {
+        StudioClip c = selected;
+        if (c == null) {
+            toast(R.string.st_select_clip);
+            return;
+        }
+        long t = tlMs;
+        if (t <= c.tlStartMs + MIN_SPLIT_MS || t >= c.tlEndMs() - MIN_SPLIT_MS) {
+            toast(R.string.st_cant_split);
+            return;
+        }
+        StudioClip b = c.copy();
+        b.tlStartMs = t;
+        if (c.kind == StudioClip.IMAGE) {
+            c.showToMs = t;
+        } else {
+            long cut = c.startMs + (t - c.tlStartMs);
+            b.startMs = cut;
+            c.endMs = cut;
+        }
+        listOf(c).add(b);
+        selected = b;
         refreshAll();
     }
 
-    private void deleteSelected() {
-        if (exporting) return;
-        ArrayList<StudioClip> l = list(tab);
-        int i = sel[tab];
-        if (i < 0 || i >= l.size()) return;
-        StudioClip removed = l.remove(i);
-        if (removed == previewClip) stopPreview();
-        if (removed == trimClip) {
-            trimClip = null;
-            trimBar.clear();
+    private void toggleMute() {
+        if (selected == null || selected.kind != StudioClip.VIDEO) {
+            toast(R.string.st_select_video);
+            return;
         }
-        sel[tab] = l.isEmpty() ? -1 : Math.min(i, l.size() - 1);
+        selected.muted = !selected.muted;
+        updateTools();
+        timeline.invalidate();
+        syncPlayers(false);
+    }
+
+    private void deleteSelected() {
+        if (exporting || selected == null) return;
+        StudioClip c = selected;
+        listOf(c).remove(c);
+        if (c == currentV) currentV = null;
+        if (c == currentA) currentA = null;
+        selected = null;
         refreshAll();
     }
 
@@ -691,36 +614,34 @@ public class StudioActivity extends Activity {
 
     private void bindOverlayPanel(StudioClip c) {
         if (c == null || c.kind != StudioClip.IMAGE) return;
-        long total = Math.max(1000, totalVideoMs());
-        long to = c.showToMs < 0 ? total : Math.min(c.showToMs, total);
-        long from = Math.min(c.showFromMs, Math.max(0, to - 300));
         seekSize.setProgress(Math.round((c.size - 0.05f) / 0.95f * 100f));
         seekAlpha.setProgress(Math.round(c.alpha * 100f));
-        seekFrom.setProgress((int) Math.round(from * 1000.0 / total));
-        seekTo.setProgress((int) Math.round(to * 1000.0 / total));
         valSize.setText(pct(c.size));
         valAlpha.setText(pct(c.alpha));
-        valFrom.setText(fmt(from));
-        valTo.setText(fmt(to));
     }
 
-    // ================================================================== preview
+    // ================================================================== preview: the playhead drives two players
 
-    private void ensurePlayer() {
-        if (player != null) return;
-        player = MediaUtils.newPlayer(this, true);
-        player.setVideoTextureView(textureView);
-        player.addListener(new Player.Listener() {
+    private ExoPlayer newPreviewPlayer(boolean video) {
+        ExoPlayer p = MediaUtils.newPlayer(this, video);
+        // two players sound at once: neither may take the audio focus from the other
+        p.setAudioAttributes(new AudioAttributes.Builder()
+                .setUsage(C.USAGE_MEDIA)
+                .setContentType(video ? C.AUDIO_CONTENT_TYPE_MOVIE : C.AUDIO_CONTENT_TYPE_MUSIC)
+                .build(), false);
+        return p;
+    }
+
+    private void ensureVideoPlayer() {
+        if (vPlayer != null) return;
+        vPlayer = newPreviewPlayer(true);
+        vPlayer.setVideoTextureView(textureView);
+        vPlayer.addListener(new Player.Listener() {
             @Override
             public void onVideoSizeChanged(VideoSize size) {
                 playW = size.width;
                 playH = size.height;
                 applyPreviewTransform();
-            }
-
-            @Override
-            public void onIsPlayingChanged(boolean playing) {
-                playBtn.setImageResource(playing ? R.drawable.ic_pause : R.drawable.ic_play);
             }
 
             @Override
@@ -730,26 +651,9 @@ public class StudioActivity extends Activity {
         });
     }
 
-    private void startPreview(StudioClip c) {
-        if (c == null || c.kind == StudioClip.IMAGE) return;
-        if (previewClip == c && player != null) return;
-        ensurePlayer();
-        previewClip = c;
-        playW = 0;
-        playH = 0;
-        player.setMediaItem(MediaItem.fromUri(c.uri));
-        player.prepare();
-        player.seekTo(c.startMs);
-        player.play();
-    }
-
-    private void stopPreview() {
-        previewClip = null;
-        if (player != null) {
-            player.stop();
-            player.clearMediaItems();
-        }
-        playBtn.setImageResource(R.drawable.ic_play);
+    private void ensureAudioPlayer() {
+        if (aPlayer != null) return;
+        aPlayer = newPreviewPlayer(false);
     }
 
     /** Fits the clip being previewed inside the frame of the exported video (letterbox). */
@@ -766,35 +670,91 @@ public class StudioActivity extends Activity {
         textureView.setTransform(m);
     }
 
-    private void togglePlay() {
-        if (player == null || previewClip == null) return;
-        if (player.isPlaying()) {
-            player.pause();
-        } else {
-            long pos = player.getCurrentPosition();
-            if (pos < previewClip.startMs || pos >= previewClip.endMs - 80) {
-                player.seekTo(previewClip.startMs);
-            }
-            player.play();
-        }
+    private void setPlaying(boolean play) {
+        if (play && projectEnd() <= 0) return;
+        if (play && tlMs >= projectEnd() - 50) tlMs = 0;
+        playing = play;
+        lastTick = SystemClock.elapsedRealtime();
+        playBtn.setImageResource(play ? R.drawable.ic_pause : R.drawable.ic_play);
+        syncPlayers(true);
     }
 
-    /** Keeps playback inside the kept range of the clip and moves the playhead. */
-    private void tick() {
-        if (player == null || previewClip == null || exporting) return;
-        StudioClip c = previewClip;
-        long pos = player.getCurrentPosition();
-        if (player.isPlaying()) {
-            if (pos >= c.endMs) {
-                player.pause();
-                player.seekTo(c.endMs);
-                pos = c.endMs;
-            } else if (pos < c.startMs - 200) {
-                player.seekTo(c.startMs);
-            }
+    /** Puts the players where the playhead is: the clip under it, or black / silence in a gap. */
+    private void syncPlayers(boolean force) {
+        syncVideo(force);
+        syncAudio(force);
+    }
+
+    private void syncVideo(boolean force) {
+        StudioClip c = clipAt(videos, tlMs);
+        if (c == null) {
+            if (vPlayer != null && currentV != null) vPlayer.setPlayWhenReady(false);
+            currentV = null;
+            textureView.setAlpha(0f); // gap: black
+            return;
         }
-        if (c == trimClip) trimBar.setPlayhead(pos);
-        timeText.setText(fmt(pos) + " / " + fmt(c.durationMs));
+        ensureVideoPlayer();
+        textureView.setAlpha(1f);
+        long want = c.startMs + (tlMs - c.tlStartMs);
+        boolean sameFile = currentV != null && currentV.uri.equals(c.uri);
+        if (currentV == null || (!sameFile && currentV != c)) {
+            currentV = c;
+            playW = 0;
+            playH = 0;
+            vPlayer.setMediaItem(MediaItem.fromUri(c.uri), want);
+            vPlayer.prepare();
+        } else {
+            currentV = c;
+            long pos = vPlayer.getCurrentPosition();
+            if (force || (playing && Math.abs(pos - want) > 350)) vPlayer.seekTo(want);
+        }
+        vPlayer.setVolume(c.muted ? 0f : 1f);
+        vPlayer.setPlayWhenReady(playing);
+    }
+
+    private void syncAudio(boolean force) {
+        StudioClip c = clipAt(audios, tlMs);
+        if (c == null) {
+            if (aPlayer != null && currentA != null) aPlayer.setPlayWhenReady(false);
+            currentA = null;
+            return;
+        }
+        ensureAudioPlayer();
+        long want = c.startMs + (tlMs - c.tlStartMs);
+        boolean sameFile = currentA != null && currentA.uri.equals(c.uri);
+        if (currentA == null || (!sameFile && currentA != c)) {
+            currentA = c;
+            aPlayer.setMediaItem(MediaItem.fromUri(c.uri), want);
+            aPlayer.prepare();
+        } else {
+            currentA = c;
+            long pos = aPlayer.getCurrentPosition();
+            if (force || (playing && Math.abs(pos - want) > 350)) aPlayer.seekTo(want);
+        }
+        aPlayer.setPlayWhenReady(playing);
+    }
+
+    private void tick() {
+        long now = SystemClock.elapsedRealtime();
+        long dt = Math.min(now - lastTick, 200);
+        lastTick = now;
+        if (playing && !exporting) {
+            // wait while a freshly loaded clip is still buffering, so the picture and sound stay in step
+            boolean waiting = currentV != null && vPlayer != null
+                    && vPlayer.getPlaybackState() == Player.STATE_BUFFERING;
+            if (!waiting) tlMs += dt;
+            long end = projectEnd();
+            if (tlMs >= end) {
+                tlMs = end;
+                setPlaying(false);
+            } else {
+                syncPlayers(false);
+            }
+            timeline.followPlayhead();
+        }
+        timeline.setPlayhead(tlMs);
+        stickerLayer.setTime(tlMs);
+        timeText.setText(fmt(tlMs) + " / " + fmt(projectEnd()));
     }
 
     // ================================================================== export: settings dialog
@@ -852,7 +812,7 @@ public class StudioActivity extends Activity {
         final ArrayList<Integer> shorts = new ArrayList<>();
         RadioGroup resGroup = null;
         if (hasVideo) {
-            StudioClip f = videos.get(0);
+            StudioClip f = firstVideo();
             shorts.add(0);
             int shortSide = Math.min(f.width, f.height);
             for (int q : new int[]{2160, 1440, 1080, 720, 480, 360}) {
@@ -945,17 +905,30 @@ public class StudioActivity extends Activity {
         int bitrate;
     }
 
+    /** One clip of a sequence, placed at {@code startMs} on the exported timeline. */
+    private static final class Piece {
+        final EditedMediaItem item;
+        final long startMs, lenMs;
+
+        Piece(EditedMediaItem item, long startMs, long lenMs) {
+            this.item = item;
+            this.startMs = startMs;
+            this.lenMs = lenMs;
+        }
+    }
+
     private void startExport(final boolean audioOut, final int shortSide, final int level,
                              final boolean keepAudio) {
         if (exporting) return;
-        final ArrayList<StudioClip> vs = new ArrayList<>(videos);
-        final ArrayList<StudioClip> as = new ArrayList<>(audios);
-        final ArrayList<StudioClip> is = new ArrayList<>(images);
+        final ArrayList<StudioClip> vs = sorted(videos);
+        final ArrayList<StudioClip> as = sorted(audios);
+        final ArrayList<StudioClip> is = new ArrayList<>(stickers);
 
-        if (!audioOut && vs.size() == 1 && as.isEmpty() && is.isEmpty() && shortSide == 0) {
+        if (!audioOut && vs.size() == 1 && as.isEmpty() && is.isEmpty() && shortSide == 0 && level != 2) {
             StudioClip v = vs.get(0);
             boolean trimmed = v.startMs > 50 || v.endMs < v.durationMs - 50;
-            if (!trimmed && keepAudio) {
+            boolean soundChanged = v.hasAudio && (v.muted || !keepAudio);
+            if (!trimmed && !soundChanged) {
                 toast(R.string.ed_nothing);
                 return;
             }
@@ -963,7 +936,7 @@ public class StudioActivity extends Activity {
 
         exporting = true;
         exportAudioOut = audioOut;
-        if (player != null) player.pause();
+        setPlaying(false);
         progressBar.setProgress(0);
         progressText.setText(R.string.st_preparing);
         progressOverlay.setVisibility(View.VISIBLE);
@@ -1004,86 +977,124 @@ public class StudioActivity extends Activity {
         return (int) Math.max(600_000L, Math.min(br, 45_000_000L));
     }
 
-    private static MediaItem mediaItemOf(StudioClip c, long endMs) {
-        MediaItem.Builder mb = new MediaItem.Builder().setUri(c.uri);
-        boolean trimmed = c.startMs > 50 || endMs < c.durationMs - 50;
-        if (trimmed) {
+    private static MediaItem mediaItemRange(Uri uri, long startMs, long endMs, long durationMs) {
+        MediaItem.Builder mb = new MediaItem.Builder().setUri(uri);
+        if (startMs > 50 || endMs < durationMs - 50) {
             mb.setClippingConfiguration(new MediaItem.ClippingConfiguration.Builder()
-                    .setStartPositionMs(c.startMs)
+                    .setStartPositionMs(startMs)
                     .setEndPositionMs(endMs)
                     .build());
         }
         return mb.build();
     }
 
-    private static EditedMediaItemSequence seqOf(List<EditedMediaItem> items) {
-        EditedMediaItem[] rest = items.subList(1, items.size()).toArray(new EditedMediaItem[0]);
-        return new EditedMediaItemSequence(items.get(0), rest);
+    /** A row of the timeline as a Media3 sequence; the empty time between clips becomes gaps. */
+    private static EditedMediaItemSequence sequenceOf(List<Piece> pieces, boolean forceAudioTrack) {
+        EditedMediaItemSequence.Builder b = new EditedMediaItemSequence.Builder();
+        long cursor = 0;
+        for (Piece p : pieces) {
+            if (p.startMs > cursor + 10) b.addGap((p.startMs - cursor) * 1000L);
+            b.addItem(p.item);
+            cursor = p.startMs + p.lenMs;
+        }
+        if (forceAudioTrack) b.experimentalSetForceAudioTrack(true);
+        return b.build();
     }
 
-    /** Turns the project into a Media3 Composition. Runs off the main thread (decodes pictures). */
+    /** Turns the timeline into a Media3 Composition. Runs off the main thread (decodes pictures). */
     private Plan buildPlan(List<StudioClip> vs, List<StudioClip> as, List<StudioClip> is,
                            boolean audioOut, int shortSide, int level, boolean keepAudio)
             throws Exception {
         Plan p = new Plan();
         p.audioOut = audioOut;
 
-        // The videos' own sound is kept only when every clip has some (a sequence can't mix both).
-        boolean allHaveAudio = true;
-        for (StudioClip v : vs) if (!v.hasAudio) allHaveAudio = false;
-        boolean useVideoAudio = keepAudio && allHaveAudio;
-
-        int[] out = vs.isEmpty() ? new int[]{1280, 720} : outSize(vs.get(0), shortSide);
-        boolean needSize = !audioOut && (vs.size() > 1 || shortSide > 0);
-
-        ArrayList<EditedMediaItem> vItems = new ArrayList<>();
-        long videoTotal = 0;
+        // Video row: every clip for a video file; for an audio file only the clips that have sound.
+        ArrayList<StudioClip> vUsed = new ArrayList<>();
         for (StudioClip v : vs) {
-            if (audioOut && !(keepAudio && v.hasAudio)) continue;
-            EditedMediaItem.Builder eb = new EditedMediaItem.Builder(mediaItemOf(v, v.endMs));
+            if (!audioOut || (keepAudio && v.hasAudio && !v.muted)) vUsed.add(v);
+        }
+        if (vUsed.isEmpty() && as.isEmpty()) return null;
+
+        // Time zero of the export is where its first clip starts: the empty time before it is cut.
+        long off = vUsed.isEmpty() ? Long.MAX_VALUE : vUsed.get(0).tlStartMs;
+        if ((audioOut || vUsed.isEmpty()) && !as.isEmpty()) off = Math.min(off, as.get(0).tlStartMs);
+
+        StudioClip first = vs.isEmpty() ? null : vs.get(0);
+        int[] out = first == null ? new int[]{1280, 720} : outSize(first, shortSide);
+        boolean needSize = !audioOut && (vUsed.size() > 1 || shortSide > 0);
+
+        long videoEnd = 0;
+        for (StudioClip v : vUsed) videoEnd = Math.max(videoEnd, v.tlEndMs());
+        long total = videoEnd - off;
+
+        boolean hasGap = false, anyAudio = false, anyNoAudio = false;
+        long cursor = 0;
+        ArrayList<Piece> vp = new ArrayList<>();
+        for (StudioClip v : vUsed) {
+            long s = v.tlStartMs - off;
+            if (s > cursor + 10) hasGap = true;
+            cursor = s + v.lengthMs();
+            boolean useAudio = keepAudio && v.hasAudio && !v.muted;
+            EditedMediaItem.Builder eb = new EditedMediaItem.Builder(
+                    mediaItemRange(v.uri, v.startMs, v.endMs, v.durationMs));
             if (audioOut) {
                 eb.setRemoveVideo(true);
             } else {
-                if (!useVideoAudio) eb.setRemoveAudio(true);
+                if (!useAudio) eb.setRemoveAudio(true);
                 if (needSize) {
-                    eb.setEffects(new Effects(Collections.<AudioProcessor>emptyList(),
-                            Collections.<Effect>singletonList(Presentation.createForWidthAndHeight(
-                                    out[0], out[1], Presentation.LAYOUT_SCALE_TO_FIT))));
+                    ArrayList<Effect> fx = new ArrayList<>();
+                    fx.add(Presentation.createForWidthAndHeight(out[0], out[1],
+                            Presentation.LAYOUT_SCALE_TO_FIT));
+                    eb.setEffects(new Effects(Collections.<AudioProcessor>emptyList(), fx));
                 }
             }
-            vItems.add(eb.build());
-            videoTotal += v.keptMs();
+            if (useAudio) anyAudio = true;
+            else anyNoAudio = true;
+            vp.add(new Piece(eb.build(), s, v.lengthMs()));
         }
 
-        // Extra sound never runs past the end of the video.
-        ArrayList<EditedMediaItem> aItems = new ArrayList<>();
-        long remaining = audioOut ? Long.MAX_VALUE : videoTotal;
+        // Audio row: extra sound never runs past the end of the video.
+        ArrayList<Piece> ap = new ArrayList<>();
         for (StudioClip a : as) {
-            if (remaining <= 0) break;
-            long end = a.endMs;
-            if (end - a.startMs > remaining) end = a.startMs + remaining;
-            aItems.add(new EditedMediaItem.Builder(mediaItemOf(a, end)).setRemoveVideo(true).build());
-            remaining -= end - a.startMs;
+            long s = a.tlStartMs - off, srcStart = a.startMs, len = a.lengthMs();
+            if (s < 0) { // starts before the export does: cut its beginning
+                srcStart -= s;
+                len += s;
+                s = 0;
+            }
+            if (!audioOut && !vp.isEmpty()) {
+                if (s >= total) continue;
+                len = Math.min(len, total - s);
+            }
+            if (len < 100) continue;
+            MediaItem mi = mediaItemRange(a.uri, srcStart, srcStart + len, a.durationMs);
+            ap.add(new Piece(new EditedMediaItem.Builder(mi).setRemoveVideo(true).build(), s, len));
         }
 
-        if (vItems.isEmpty() && aItems.isEmpty()) return null;
+        if (vp.isEmpty() && ap.isEmpty()) return null;
 
+        EditedMediaItemSequence vSeq = vp.isEmpty() ? null
+                : sequenceOf(vp, anyAudio && (anyNoAudio || hasGap));
+        EditedMediaItemSequence aSeq = ap.isEmpty() ? null : sequenceOf(ap, false);
         Composition.Builder cb;
-        if (!vItems.isEmpty() && !aItems.isEmpty()) {
-            cb = new Composition.Builder(seqOf(vItems), seqOf(aItems));
-        } else {
-            cb = new Composition.Builder(seqOf(vItems.isEmpty() ? aItems : vItems));
-        }
+        if (vSeq != null && aSeq != null) cb = new Composition.Builder(vSeq, aSeq);
+        else cb = new Composition.Builder(vSeq != null ? vSeq : aSeq);
 
-        if (!audioOut && !is.isEmpty() && !vItems.isEmpty()) {
-            ImmutableList.Builder<TextureOverlay> ob = new ImmutableList.Builder<>();
-            for (StudioClip im : is) ob.add(StickerOverlay.create(this, im, out[0]));
-            cb.setEffects(new Effects(Collections.<AudioProcessor>emptyList(),
-                    Collections.<Effect>singletonList(new OverlayEffect(ob.build()))));
+        // Effects on the whole video: one frame size (also for the black gaps), then the pictures.
+        ArrayList<Effect> fx = new ArrayList<>();
+        if (!audioOut && !vp.isEmpty() && (needSize || hasGap)) {
+            fx.add(Presentation.createForWidthAndHeight(out[0], out[1], Presentation.LAYOUT_SCALE_TO_FIT));
         }
+        if (!audioOut && !vp.isEmpty() && !is.isEmpty()) {
+            ImmutableList.Builder<TextureOverlay> ob = new ImmutableList.Builder<>();
+            for (StudioClip im : is) ob.add(StickerOverlay.create(this, im, out[0], off));
+            fx.add(new OverlayEffect(ob.build()));
+        }
+        if (!fx.isEmpty()) cb.setEffects(new Effects(Collections.<AudioProcessor>emptyList(), fx));
 
         p.composition = cb.build();
-        p.simple = !audioOut && vs.size() == 1 && as.isEmpty() && is.isEmpty() && shortSide == 0;
+        p.simple = !audioOut && vp.size() == 1 && ap.isEmpty() && is.isEmpty() && shortSide == 0
+                && !hasGap && level != 2;
         p.bitrate = bitrateFor(out[0], out[1], level);
         return p;
     }
@@ -1224,13 +1235,14 @@ public class StudioActivity extends Activity {
     @Override
     protected void onStart() {
         super.onStart();
+        lastTick = SystemClock.elapsedRealtime();
         handler.post(ticker);
     }
 
     @Override
     protected void onStop() {
         handler.removeCallbacks(ticker);
-        if (player != null) player.pause();
+        if (playing) setPlaying(false);
         super.onStop();
     }
 
@@ -1245,11 +1257,14 @@ public class StudioActivity extends Activity {
             }
         }
         deleteTmp();
-        if (player != null) {
-            player.release();
-            player = null;
+        if (vPlayer != null) {
+            vPlayer.release();
+            vPlayer = null;
         }
-        trimBar.release();
+        if (aPlayer != null) {
+            aPlayer.release();
+            aPlayer = null;
+        }
         bg.shutdown();
         super.onDestroy();
     }

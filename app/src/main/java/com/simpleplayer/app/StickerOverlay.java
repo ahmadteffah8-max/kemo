@@ -51,7 +51,7 @@ final class StickerOverlay extends BitmapOverlay {
     }
 
     /** Builds the overlay for a picture/GIF clip. Does I/O: call it off the main thread. */
-    static StickerOverlay create(Context ctx, StudioClip c, int outWidth) throws IOException {
+    static StickerOverlay create(Context ctx, StudioClip c, int outWidth, long offsetMs) throws IOException {
         int tw = Math.max(8, Math.round(c.size * outWidth));
         int srcW = Math.max(1, c.width);
         int srcH = Math.max(1, c.height);
@@ -82,8 +82,9 @@ final class StickerOverlay extends BitmapOverlay {
         OverlaySettings hidden = new OverlaySettings.Builder()
                 .setAlphaScale(0f)
                 .build();
-        long fromUs = Math.max(0, c.showFromMs) * 1000L;
-        long toUs = c.showToMs < 0 ? Long.MAX_VALUE : c.showToMs * 1000L;
+        // times on the exported video = times on the timeline minus the empty time cut from its start
+        long fromUs = Math.max(0, c.tlStartMs - offsetMs) * 1000L;
+        long toUs = Math.max(0, c.showToMs - offsetMs) * 1000L;
         return new StickerOverlay(still, movie, tw, th, fromUs, toUs, shown, hidden);
     }
 

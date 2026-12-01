@@ -32,6 +32,7 @@ public class StickerLayerView extends View {
     private final float d;
 
     private StudioClip selected;
+    private long timeMs;
     private Listener listener;
     private float lastX, lastY;
 
@@ -70,6 +71,12 @@ public class StickerLayerView extends View {
         invalidate();
     }
 
+    /** Playhead position: only the pictures visible at this time are drawn. */
+    void setTime(long ms) {
+        timeMs = ms;
+        invalidate();
+    }
+
     /** The picture that can be moved; null makes the layer untouchable (touches go through). */
     void setSelectedClip(StudioClip c) {
         selected = c;
@@ -83,11 +90,14 @@ public class StickerLayerView extends View {
         boolean animate = false;
         for (StudioClip c : stickers) {
             if (c.width <= 0 || c.height <= 0) continue;
+            boolean visible = c.activeAt(timeMs);
+            // the selected picture is always shown (faded outside its time) so it can be positioned
+            if (!visible && c != selected) continue;
             float sw = c.size * vw;
             float sh = sw * c.height / c.width;
             float left = c.cx * vw - sw / 2f;
             float top = c.cy * vh - sh / 2f;
-            bmpPaint.setAlpha(Math.round(255f * c.alpha));
+            bmpPaint.setAlpha(Math.round(255f * c.alpha * (visible ? 1f : 0.3f)));
             if (c.movie != null && c.movie.duration() > 0 && c.movie.width() > 0) {
                 canvas.save();
                 canvas.translate(left, top);

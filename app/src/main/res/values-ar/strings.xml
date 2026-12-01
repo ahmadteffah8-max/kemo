@@ -83,7 +83,7 @@
     <string name="st_delete">حذف</string>
     <string name="st_empty">أضف فيديو للبدء، ثم قص ودمج وأضف صوتاً أو صوراً.</string>
     <string name="st_add_video_first">أضف فيديو أولاً</string>
-    <string name="st_overlay_hint">اسحب الصورة على الفيديو لتحريكها، وبإصبعين لتغيير حجمها.</string>
+    <string name="st_overlay_hint">اسحب الصورة على الفيديو لتحريكها وبإصبعين لتغيير حجمها. وقتها يُضبط من الشريط الزمني.</string>
     <string name="st_overlay_size">الحجم</string>
     <string name="st_overlay_alpha">الشفافية</string>
     <string name="st_overlay_from">من</string>
@@ -103,4 +103,13 @@
     <string name="st_need_clip">أضف فيديو أو ملف صوت أولاً</string>
     <string name="st_no_audio">لا يوجد صوت للتصدير</string>
     <string name="st_preparing">جاري التجهيز…</string>
+    <string name="st_add_video">+ فيديو</string>
+    <string name="st_add_audio">+ صوت</string>
+    <string name="st_add_image">+ صورة / GIF</string>
+    <string name="st_split">تقسيم</string>
+    <string name="st_mute">كتم الصوت</string>
+    <string name="st_unmute">تشغيل الصوت</string>
+    <string name="st_cant_split">ضع المؤشر داخل المقطع المحدد أولاً</string>
+    <string name="st_select_clip">اضغط على مقطع في الشريط الزمني أولاً</string>
+    <string name="st_select_video">حدّد مقطع فيديو أولاً</string>
 </resources>

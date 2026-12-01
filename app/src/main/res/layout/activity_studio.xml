@@ -137,32 +137,29 @@
                 android:src="@drawable/ic_zoom_in" />
         </LinearLayout>
 
-        <!-- trim timeline (video / audio) or picture settings (images) -->
-        <FrameLayout
+        <!-- the timeline: video, audio and picture rows -->
+        <com.simpleplayer.app.TimelineView
+            android:id="@+id/timeline"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content">
+            android:layout_height="wrap_content" />
 
-            <com.simpleplayer.app.TrimBarView
-                android:id="@+id/trimBar"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content" />
+        <!-- size / opacity of the selected picture -->
+        <LinearLayout
+            android:id="@+id/overlayPanel"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingEnd="16dp"
+            android:paddingStart="16dp"
+            android:paddingTop="4dp"
+            android:visibility="gone">
 
-            <LinearLayout
-                android:id="@+id/overlayPanel"
+            <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:paddingEnd="16dp"
-                android:paddingStart="16dp"
-                android:visibility="gone">
-
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:paddingBottom="4dp"
-                    android:text="@string/st_overlay_hint"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="12sp" />
+                android:text="@string/st_overlay_hint"
+                android:textColor="@color/text_secondary"
+                android:textSize="12sp" />
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -225,193 +222,97 @@
                         android:textColor="@color/text_secondary"
                         android:textSize="12sp" />
                 </LinearLayout>
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="32dp"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <TextView
-                        android:layout_width="64dp"
-                        android:layout_height="wrap_content"
-                        android:text="@string/st_overlay_from"
-                        android:textColor="@color/text_primary"
-                        android:textSize="13sp" />
-
-                    <SeekBar
-                        android:id="@+id/seekFrom"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:max="1000"
-                        android:progressTint="@color/accent"
-                        android:thumbTint="@color/accent" />
-
-                    <TextView
-                        android:id="@+id/valFrom"
-                        android:layout_width="52dp"
-                        android:layout_height="wrap_content"
-                        android:gravity="end"
-                        android:textColor="@color/text_secondary"
-                        android:textSize="12sp" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="32dp"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <TextView
-                        android:layout_width="64dp"
-                        android:layout_height="wrap_content"
-                        android:text="@string/st_overlay_to"
-                        android:textColor="@color/text_primary"
-                        android:textSize="13sp" />
-
-                    <SeekBar
-                        android:id="@+id/seekTo"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:max="1000"
-                        android:progressTint="@color/accent"
-                        android:thumbTint="@color/accent" />
-
-                    <TextView
-                        android:id="@+id/valTo"
-                        android:layout_width="52dp"
-                        android:layout_height="wrap_content"
-                        android:gravity="end"
-                        android:textColor="@color/text_secondary"
-                        android:textSize="12sp" />
-                </LinearLayout>
-            </LinearLayout>
-        </FrameLayout>
-
-        <!-- tabs -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:orientation="horizontal"
-            android:paddingEnd="12dp"
-            android:paddingStart="12dp">
-
-            <TextView
-                android:id="@+id/tabVideo"
-                android:layout_width="0dp"
-                android:layout_height="38dp"
-                android:layout_marginEnd="4dp"
-                android:layout_weight="1"
-                android:background="@drawable/bg_chip"
-                android:gravity="center"
-                android:textColor="@color/text_primary"
-                android:textSize="14sp" />
-
-            <TextView
-                android:id="@+id/tabAudio"
-                android:layout_width="0dp"
-                android:layout_height="38dp"
-                android:layout_marginEnd="4dp"
-                android:layout_marginStart="4dp"
-                android:layout_weight="1"
-                android:background="@drawable/bg_chip"
-                android:gravity="center"
-                android:textColor="@color/text_primary"
-                android:textSize="14sp" />
-
-            <TextView
-                android:id="@+id/tabImage"
-                android:layout_width="0dp"
-                android:layout_height="38dp"
-                android:layout_marginStart="4dp"
-                android:layout_weight="1"
-                android:background="@drawable/bg_chip"
-                android:gravity="center"
-                android:textColor="@color/text_primary"
-                android:textSize="14sp" />
         </LinearLayout>
 
-        <!-- clips of the current tab -->
+        <!-- tools -->
         <HorizontalScrollView
             android:layout_width="match_parent"
-            android:layout_height="68dp"
+            android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
             android:overScrollMode="never"
             android:scrollbars="none">
 
             <LinearLayout
-                android:id="@+id/chipRow"
                 android:layout_width="wrap_content"
-                android:layout_height="match_parent"
-                android:gravity="center_vertical"
+                android:layout_height="wrap_content"
                 android:orientation="horizontal"
-                android:paddingEnd="8dp"
-                android:paddingStart="8dp" />
-        </HorizontalScrollView>
-
-        <!-- actions -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:orientation="horizontal"
-            android:paddingEnd="12dp"
-            android:paddingStart="12dp">
+                android:paddingEnd="6dp"
+                android:paddingStart="12dp">
 
             <TextView
-                android:id="@+id/addBtn"
-                android:layout_width="0dp"
-                android:layout_height="46dp"
-                android:layout_marginEnd="4dp"
-                android:layout_weight="2.4"
+                android:id="@+id/addVideo"
+                android:layout_width="96dp"
+                android:layout_height="44dp"
+                android:layout_marginEnd="6dp"
                 android:background="@drawable/btn_accent"
                 android:gravity="center"
-                android:text="@string/st_add"
+                android:paddingEnd="8dp"
+                android:paddingStart="8dp"
+                android:text="@string/st_add_video"
                 android:textColor="@color/bg"
-                android:textSize="15sp"
-                android:textStyle="bold" />
-
+                android:textSize="13sp" />
             <TextView
-                android:id="@+id/leftBtn"
-                android:layout_width="0dp"
-                android:layout_height="46dp"
-                android:layout_marginEnd="4dp"
-                android:layout_marginStart="4dp"
-                android:layout_weight="1"
+                android:id="@+id/addAudio"
+                android:layout_width="96dp"
+                android:layout_height="44dp"
+                android:layout_marginEnd="6dp"
+                android:background="@drawable/btn_accent"
+                android:gravity="center"
+                android:paddingEnd="8dp"
+                android:paddingStart="8dp"
+                android:text="@string/st_add_audio"
+                android:textColor="@color/bg"
+                android:textSize="13sp" />
+            <TextView
+                android:id="@+id/addImage"
+                android:layout_width="104dp"
+                android:layout_height="44dp"
+                android:layout_marginEnd="6dp"
+                android:background="@drawable/btn_accent"
+                android:gravity="center"
+                android:paddingEnd="8dp"
+                android:paddingStart="8dp"
+                android:text="@string/st_add_image"
+                android:textColor="@color/bg"
+                android:textSize="13sp" />
+            <TextView
+                android:id="@+id/splitBtn"
+                android:layout_width="84dp"
+                android:layout_height="44dp"
+                android:layout_marginEnd="6dp"
                 android:background="@drawable/bg_chip"
                 android:gravity="center"
-                android:text="◀"
+                android:paddingEnd="8dp"
+                android:paddingStart="8dp"
+                android:text="@string/st_split"
                 android:textColor="@color/text_primary"
-                android:textSize="16sp" />
-
+                android:textSize="13sp" />
             <TextView
-                android:id="@+id/rightBtn"
-                android:layout_width="0dp"
-                android:layout_height="46dp"
-                android:layout_marginEnd="4dp"
-                android:layout_marginStart="4dp"
-                android:layout_weight="1"
+                android:id="@+id/muteBtn"
+                android:layout_width="116dp"
+                android:layout_height="44dp"
+                android:layout_marginEnd="6dp"
                 android:background="@drawable/bg_chip"
                 android:gravity="center"
-                android:text="▶"
+                android:paddingEnd="8dp"
+                android:paddingStart="8dp"
+                android:text="@string/st_mute"
                 android:textColor="@color/text_primary"
-                android:textSize="16sp" />
-
+                android:textSize="13sp" />
             <TextView
                 android:id="@+id/deleteBtn"
-                android:layout_width="0dp"
-                android:layout_height="46dp"
-                android:layout_marginStart="4dp"
-                android:layout_weight="1.6"
+                android:layout_width="76dp"
+                android:layout_height="44dp"
+                android:layout_marginEnd="6dp"
                 android:background="@drawable/bg_chip"
                 android:gravity="center"
+                android:paddingEnd="8dp"
+                android:paddingStart="8dp"
                 android:text="@string/st_delete"
                 android:textColor="@color/danger"
-                android:textSize="14sp" />
-        </LinearLayout>
+                android:textSize="13sp" />
+            </LinearLayout>
+        </HorizontalScrollView>
     </LinearLayout>
 
     <!-- export progress -->

@@ -83,7 +83,7 @@
     <string name="st_delete">Delete</string>
     <string name="st_empty">Add a video to start, then trim, merge, add music or pictures.</string>
     <string name="st_add_video_first">Add a video first</string>
-    <string name="st_overlay_hint">Drag the picture on the video to move it, pinch with two fingers to resize.</string>
+    <string name="st_overlay_hint">Drag the picture on the video to move it, pinch to resize. Its time is set on the timeline.</string>
     <string name="st_overlay_size">Size</string>
     <string name="st_overlay_alpha">Opacity</string>
     <string name="st_overlay_from">From</string>
@@ -103,4 +103,13 @@
     <string name="st_need_clip">Add a video or an audio file first</string>
     <string name="st_no_audio">There is no sound to export</string>
     <string name="st_preparing">Preparing…</string>
+    <string name="st_add_video">+ Video</string>
+    <string name="st_add_audio">+ Audio</string>
+    <string name="st_add_image">+ Picture / GIF</string>
+    <string name="st_split">Split</string>
+    <string name="st_mute">Mute sound</string>
+    <string name="st_unmute">Unmute</string>
+    <string name="st_cant_split">Move the playhead inside the selected clip first</string>
+    <string name="st_select_clip">Tap a clip on the timeline first</string>
+    <string name="st_select_video">Select a video clip first</string>
 </resources>
